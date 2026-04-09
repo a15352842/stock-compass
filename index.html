@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes, viewport-fit=cover">
+    <title>退学·量价罗盘 | 股票评测仪表板</title>
+    <!-- PWA 必备 -->
+<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="量价罗盘">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<!-- 注册 Service Worker -->
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        console.log('SW registered:', reg.scope);
+      }).catch(err => console.log('SW failed:', err));
+    });
+  }
+</script>
+    <!-- Chart.js 轻量绘图 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- 字体与基础样式 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz@14..32&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f4f6fa;
+            padding: 16px 12px 32px;
+            color: #1e293b;
+            line-height: 1.5;
+        }
+
+        .container {
+            max-width: 600px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* 卡片通用 */
+        .card {
+            background: #ffffff;
+            border-radius: 24px;
+            padding: 18px 16px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.03), 0 2px 4px rgba(0,0,0,0.05);
+            border: 1px solid #eef2f6;
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 14px;
+        }
+
+        .card-header h2 {
+            font-size: 1.2rem;
+            font-weight: 600;
+            letter-spacing: -0.01em;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .badge {
+            background: #eef2ff;
+            color: #3b5b9b;
+            font-size: 0.7rem;
+            font-weight: 500;
+            padding: 4px 10px;
+            border-radius: 30px;
+        }
+
+        /* 大盘状态条 */
+        .market-status {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+        .status-led {
+            width: 12px;
+            height: 12px;
+            border-radius: 12px;
+            background: #22c55e;
+            box-shadow: 0 0 0 3px rgba(34,197,94,0.2);
+        }
+        .status-led.red { background: #ef4444; box-shadow: 0 0 0 3px rgba(239,68,68,0.15); }
+        .market-metrics {
+            display: flex;
+            gap: 20px;
+            font-size: 0.9rem;
+        }
+
+        /* 股票输入行 */
+        .stock-input-area {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 16px;
+        }
+        .stock-input-area input {
+            flex: 1;
+            padding: 14px 16px;
+            border: 1.5px solid #e2e8f0;
+            border-radius: 20px;
+            font-size: 1rem;
+            background: #fafbfc;
+            transition: border 0.15s;
+        }
+        .stock-input-area input:focus {
+            outline: none;
+            border-color: #3b5b9b;
+            background: white;
+        }
+        .stock-input-area button {
+            background: #1e293b;
+            color: white;
+            border: none;
+            padding: 0 22px;
+            border-radius: 20px;
+            font-weight: 500;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        .stock-input-area button:hover { background: #0f172a; }
+
+        /* 评分网格 */
+        .score-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px 12px;
+            margin: 8px 0 4px;
+        }
+        .score-item {
+            display: flex;
+            flex-direction: column;
+        }
+        .score-label {
+            font-size: 0.8rem;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+        .progress-bar-bg {
+            height: 10px;
+            background: #e9eef4;
+            border-radius: 20px;
+            margin: 6px 0 2px;
+        }
+        .progress-fill {
+            height: 10px;
+            border-radius: 20px;
+            background: #3b5b9b;
+            width: 0%;
+        }
+        .score-value {
+            font-weight: 700;
+            font-size: 1.7rem;
+            line-height: 1.2;
+        }
+
+        /* 综合信号卡片 */
+        .signal-area {
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            color: white;
+            border-radius: 28px;
+            padding: 20px 18px;
+        }
+        .final-score {
+            font-size: 3.8rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+        .signal-tag {
+            background: #22c55e;
+            padding: 6px 16px;
+            border-radius: 40px;
+            font-weight: 600;
+            display: inline-block;
+            margin-top: 8px;
+        }
+        .advice-text {
+            font-size: 0.9rem;
+            opacity: 0.8;
+            margin-top: 8px;
+        }
+
+        /* 情绪温度计小卡片 */
+        .temp-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+        .temp-value {
+            font-weight: 700;
+            font-size: 1.4rem;
+        }
+
+        /* 图表容器 */
+        .chart-container {
+            margin-top: 10px;
+            height: 180px;
+            width: 100%;
+        }
+
+        .footnote {
+            color: #64748b;
+            font-size: 0.75rem;
+            text-align: center;
+            margin-top: 10px;
+        }
+
+        .divider {
+            height: 1px;
+            background: #e2e8f0;
+            margin: 14px 0;
+        }
+
+        /* 移动端优化 */
+        @media (max-width: 400px) {
+            .score-grid { gap: 10px; }
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    
+    <!-- 大盘风控条 -->
+    <div class="card">
+        <div class="card-header">
+            <h2>📡 大盘风控</h2>
+            <span class="badge" id="marketUpdateTime">09:45 更新</span>
+        </div>
+        <div class="market-status">
+            <div><span class="status-led" id="marketLed"></span> <strong id="marketSignalText">允许开仓</strong></div>
+            <div class="market-metrics">
+                <span>📊 全A等权: <span id="indexTrend">↑ 站上20日线</span></span>
+                <span>📉 跌停: <span id="limitDownCount">8</span>家</span>
+                <span>💥 炸板率: <span id="blowRate">22%</span></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 股票输入 & 评测 -->
+    <div class="card">
+        <div class="card-header">
+            <h2>🔎 单票评测</h2>
+            <span class="badge">G·Z·K / S</span>
+        </div>
+        <div class="stock-input-area">
+            <input type="text" id="stockCodeInput" placeholder="输入代码 如 300750" value="300750">
+            <button id="analyzeBtn">评测</button>
+        </div>
+        <div id="stockNameDisplay" style="font-weight: 600; margin-bottom: 8px;">宁德时代 (300750)</div>
+
+        <!-- 评分卡 -->
+        <div class="score-grid">
+            <div class="score-item">
+                <span class="score-label">G 关注度</span>
+                <span class="score-value" id="gScore">9.2</span>
+                <div class="progress-bar-bg"><div class="progress-fill" id="gBar" style="width:92%"></div></div>
+                <span style="font-size:0.8rem;" id="gDetail">人气#3 · RPS 92</span>
+            </div>
+            <div class="score-item">
+                <span class="score-label">Z 确定性</span>
+                <span class="score-value" id="zScore">8.9</span>
+                <div class="progress-bar-bg"><div class="progress-fill" id="zBar" style="width:89%"></div></div>
+                <span style="font-size:0.8rem;" id="zDetail">趋势↑ · 资金流入</span>
+            </div>
+            <div class="score-item">
+                <span class="score-label">K 盈亏比</span>
+                <span class="score-value" id="kScore">7.8</span>
+                <div class="progress-bar-bg"><div class="progress-fill" id="kBar" style="width:78%"></div></div>
+                <span style="font-size:0.8rem;" id="kDetail">20cm · 空间18%</span>
+            </div>
+            <div class="score-item">
+                <span class="score-label">S 抛压 (越低越好)</span>
+                <span class="score-value" id="sScore" style="color:#b45309;">2.9</span>
+                <div class="progress-bar-bg"><div class="progress-fill" id="sBar" style="width:58%; background:#b45309;"></div></div>
+                <span style="font-size:0.8rem;" id="sDetail">获利盘42% · 换手4.7%</span>
+            </div>
+        </div>
+        
+        <!-- 竞价修正因子 -->
+        <div style="background: #f8fafc; border-radius: 18px; padding: 12px; margin: 12px 0 6px;">
+            <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                <div><span style="color:#475569;">⏱️ 竞价G修正</span> <strong id="auctionCoef">+0.4</strong></div>
+                <div><span style="color:#475569;">📈 竞价涨幅</span> <strong id="auctionIncrease">+3.2%</strong></div>
+                <div><span style="color:#475569;">⚡ 弱转强</span> <strong id="weakToStrong">✅ 是</strong></div>
+            </div>
+        </div>
+
+        <!-- 综合评分 & 信号 -->
+        <div class="signal-area">
+            <div style="display: flex; align-items: baseline; justify-content: space-between;">
+                <span style="opacity:0.8;">综合评分 (G×Z×K)/S</span>
+                <span style="font-size: 0.9rem;">阈值 150</span>
+            </div>
+            <div style="display: flex; align-items: baseline; gap: 10px;">
+                <span class="final-score" id="finalScore">187.5</span>
+                <span style="font-size: 1.2rem;">/ 250+</span>
+            </div>
+            <div id="signalDisplay">
+                <span class="signal-tag" style="background:#22c55e;">🟢 强烈买入</span>
+                <span style="margin-left: 12px; font-weight: 500;">仓位 30%</span>
+            </div>
+            <div class="advice-text" id="adviceMessage">
+                止损 -5% (收盘跌破20日线) · 目标 +15%
+            </div>
+        </div>
+    </div>
+
+    <!-- 市场情绪温度计 + 曲线 -->
+    <div class="card">
+        <div class="card-header">
+            <h2>🌡️ 情绪温度计</h2>
+            <span class="badge" id="emotionLevel">极热 · 阈值x0.8</span>
+        </div>
+        <div style="display: flex; justify-content: space-around; margin-bottom: 16px;">
+            <div style="text-align: center;">
+                <div style="font-size:0.8rem; color:#64748b;">2连板晋级率</div>
+                <div style="font-size:2rem; font-weight:700;" id="promotionRate">42%</div>
+            </div>
+            <div style="text-align: center;">
+                <div style="font-size:0.8rem; color:#64748b;">最高连板</div>
+                <div style="font-size:2rem; font-weight:700;" id="maxBoard">6</div>
+            </div>
+            <div style="text-align: center;">
+                <div style="font-size:0.8rem; color:#64748b;">炸板大面</div>
+                <div style="font-size:2rem; font-weight:700; color:#b91c1c;" id="blowUpCount">2</div>
+            </div>
+        </div>
+        <div class="divider"></div>
+        <div style="font-weight: 500; margin-bottom: 6px;">📅 近20日情绪曲线</div>
+        <div class="chart-container">
+            <canvas id="sentimentChart"></canvas>
+        </div>
+        <div class="footnote">
+            *蓝色晋级率 / 绿色柱(最高板x5) / 红色柱炸板风险 · 灰色虚线30%强弱线
+        </div>
+    </div>
+    
+    <div class="footnote">
+        ⚡ 退学·量价罗盘 v1.0 · 基于退学炒股涨跌理论量化优化<br>
+        数据样例模拟 · 真实接入请参考AkShare接口
+    </div>
+</div>
+
+<script>
+    (function(){
+        "use strict";
+
+        // ---------- 模拟数据 (实际可替换为API) ----------
+        // 当前评测股票默认数据 (宁德时代)
+        const mockStockData = {
+            code: '300750',
+            name: '宁德时代',
+            G: 9.2, Z: 8.9, K: 7.8, S: 2.9,
+            auctionCoef: 0.4, auctionIncrease: 3.2, weakToStrong: true,
+            gDetail: '人气#3 · RPS 92', zDetail: '趋势↑ · 资金连续3日净流入', kDetail: '20cm · 距前高+18%', sDetail: '获利盘42% · 换手4.7%'
+        };
+
+        // 大盘环境模拟
+        let marketEnv = {
+            allowed: true,
+            indexAboveMA20: true,
+            limitDownCount: 8,
+            blowRate: 22
+        };
+
+        // 情绪温度计模拟数据 (晋级率、最高板、炸板)
+        let sentimentNow = {
+            promotion: 42,
+            maxBoard: 6,
+            blowUp: 2,
+            level: '极热',
+            thresholdMult: 0.8
+        };
+
+        // ---------- DOM 元素 ----------
+        const stockInput = document.getElementById('stockCodeInput');
+        const analyzeBtn = document.getElementById('analyzeBtn');
+        const stockNameDisplay = document.getElementById('stockNameDisplay');
+        
+        // 大盘
+        const marketLed = document.getElementById('marketLed');
+        const marketSignalText = document.getElementById('marketSignalText');
+        const indexTrend = document.getElementById('indexTrend');
+        const limitDownCountSpan = document.getElementById('limitDownCount');
+        const blowRateSpan = document.getElementById('blowRate');
+        
+        // GZKS
+        const gScore = document.getElementById('gScore'), zScore = document.getElementById('zScore');
+        const kScore = document.getElementById('kScore'), sScore = document.getElementById('sScore');
+        const gBar = document.getElementById('gBar'), zBar = document.getElementById('zBar');
+        const kBar = document.getElementById('kBar'), sBar = document.getElementById('sBar');
+        const gDetail = document.getElementById('gDetail'), zDetail = document.getElementById('zDetail');
+        const kDetail = document.getElementById('kDetail'), sDetail = document.getElementById('sDetail');
+        
+        // 竞价
+        const auctionCoef = document.getElementById('auctionCoef');
+        const auctionIncrease = document.getElementById('auctionIncrease');
+        const weakToStrong = document.getElementById('weakToStrong');
+        
+        // 综合信号
+        const finalScoreSpan = document.getElementById('finalScore');
+        const signalDisplay = document.getElementById('signalDisplay');
+        const adviceMessage = document.getElementById('adviceMessage');
+        
+        // 情绪
+        const emotionLevelSpan = document.getElementById('emotionLevel');
+        const promotionRateSpan = document.getElementById('promotionRate');
+        const maxBoardSpan = document.getElementById('maxBoard');
+        const blowUpCountSpan = document.getElementById('blowUpCount');
+
+        // 图表实例
+        let sentimentChart;
+
+        // ---------- 更新UI ----------
+        function updateMarketUI() {
+            if (marketEnv.allowed) {
+                marketLed.className = 'status-led';
+                marketSignalText.innerText = '允许开仓';
+            } else {
+                marketLed.className = 'status-led red';
+                marketSignalText.innerText = '禁止开仓';
+            }
+            indexTrend.innerText = marketEnv.indexAboveMA20 ? '↑ 站上20日线' : '↓ 跌破20日线';
+            limitDownCountSpan.innerText = marketEnv.limitDownCount;
+            blowRateSpan.innerText = marketEnv.blowRate + '%';
+        }
+
+        function updateStockPanel(data) {
+            stockNameDisplay.innerText = `${data.name} (${data.code})`;
+            // 分数
+            gScore.innerText = data.G.toFixed(1);
+            zScore.innerText = data.Z.toFixed(1);
+            kScore.innerText = data.K.toFixed(1);
+            sScore.innerText = data.S.toFixed(1);
+            gBar.style.width = (data.G * 10) + '%';
+            zBar.style.width = (data.Z * 10) + '%';
+            kBar.style.width = (data.K * 10) + '%';
+            sBar.style.width = (data.S * 20) + '%';  // S满分5, 乘20得百分比
+            gDetail.innerText = data.gDetail;
+            zDetail.innerText = data.zDetail;
+            kDetail.innerText = data.kDetail;
+            sDetail.innerText = data.sDetail;
+            
+            auctionCoef.innerText = (data.auctionCoef > 0 ? '+' : '') + data.auctionCoef.toFixed(1);
+            auctionIncrease.innerText = data.auctionIncrease.toFixed(1) + '%';
+            weakToStrong.innerText = data.weakToStrong ? '✅ 是' : '❌ 否';
+            
+            // 综合评分计算 (加入情绪阈值系数动态演示)
+            let rawScore = (data.G * data.Z * data.K) / data.S;
+            let threshold = 150 * sentimentNow.thresholdMult;
+            let finalScore = rawScore; // 展示原始分，但信号会参考阈值
+            
+            finalScoreSpan.innerText = finalScore.toFixed(1);
+            
+            let signalHtml = '';
+            let advice = '';
+            let仓位 = '0%';
+            if (!marketEnv.allowed) {
+                signalHtml = '<span class="signal-tag" style="background:#64748b;">⛔ 大盘禁止开仓</span>';
+                advice = '空仓观望，等待大盘站上20日线';
+            } else if (finalScore >= threshold) {
+                signalHtml = '<span class="signal-tag" style="background:#22c55e;">🟢 强烈买入</span>';
+                仓位 = sentimentNow.thresholdMult <= 0.9 ? '30%' : '25%';
+                advice = `止损 -5% · 目标 +15% · 动态阈值 ${threshold.toFixed(0)}`;
+            } else if (finalScore >= threshold * 0.7) {
+                signalHtml = '<span class="signal-tag" style="background:#eab308;">🟡 关注/试错</span>';
+                仓位 = '10%';
+                advice = `评分略低，小仓位试错，严格止损 -3%`;
+            } else {
+                signalHtml = '<span class="signal-tag" style="background:#ef4444;">🔴 观望</span>';
+                advice = '评分不足，不参与';
+            }
+            
+            signalDisplay.innerHTML = signalHtml + `<span style="margin-left: 12px; font-weight: 500;">仓位 ${仓位}</span>`;
+            adviceMessage.innerText = advice;
+        }
+
+        function updateSentimentUI() {
+            emotionLevelSpan.innerText = `${sentimentNow.level} · 阈值x${sentimentNow.thresholdMult}`;
+            promotionRateSpan.innerText = sentimentNow.promotion + '%';
+            maxBoardSpan.innerText = sentimentNow.maxBoard;
+            blowUpCountSpan.innerText = sentimentNow.blowUp;
+            
+            if (sentimentChart) {
+                // 更新图表数据 (模拟动态，实际可不变)
+            }
+        }
+
+        // ---------- 生成模拟历史情绪数据 (用于图表) ----------
+        function generateMockHistory(days = 20) {
+            let history = [];
+            let basePromotion = 35, baseBlow = 5;
+            let date = new Date();
+            date.setDate(date.getDate() - days + 1);
+            for (let i = 0; i < days; i++) {
+                let d = new Date(date);
+                d.setDate(date.getDate() + i);
+                let promo = Math.max(15, Math.min(70, basePromotion + Math.floor(Math.random() * 20 - 8)));
+                let maxB = Math.floor(Math.random() * 5) + 3;
+                let blow = Math.max(0, Math.floor(baseBlow + Math.random() * 8 - 3));
+                history.push({
+                    date: d.toISOString().split('T')[0].slice(5), // MM-DD
+                    promotion: promo,
+                    maxBoard: maxB,
+                    blowUp: blow
+                });
+            }
+            return history;
+        }
+
+        function renderChart(historyData) {
+            const ctx = document.getElementById('sentimentChart').getContext('2d');
+            if (sentimentChart) sentimentChart.destroy();
+            
+            const labels = historyData.map(d => d.date);
+            const promoData = historyData.map(d => d.promotion);
+            const maxBoardData = historyData.map(d => d.maxBoard * 5); // 缩放显示
+            const blowData = historyData.map(d => d.blowUp);
+            
+            sentimentChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '2连板晋级率 %',
+                            data: promoData,
+                            borderColor: '#3b5b9b',
+                            backgroundColor: 'transparent',
+                            tension: 0.2,
+                            pointRadius: 3,
+                            yAxisID: 'y',
+                        },
+                        {
+                            label: '最高连板 (x5)',
+                            data: maxBoardData,
+                            type: 'bar',
+                            backgroundColor: 'rgba(34, 197, 94, 0.25)',
+                            yAxisID: 'y',
+                            barPercentage: 0.6,
+                        },
+                        {
+                            label: '炸板/大面数',
+                            data: blowData,
+                            type: 'bar',
+                            backgroundColor: 'rgba(239, 68, 68, 0.7)',
+                            yAxisID: 'y1',
+                            barPercentage: 0.5,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index' },
+                    plugins: {
+                        tooltip: { mode: 'index' },
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            grid: { color: '#e9eef4' },
+                            title: { display: false }
+                        },
+                        y1: {
+                            position: 'right',
+                            beginAtZero: true,
+                            grid: { drawOnChartArea: false },
+                            max: 20,
+                        }
+                    }
+                },
+                plugins: [{
+                    id: 'hline30',
+                    beforeDraw: (chart) => {
+                        const yAxis = chart.scales.y;
+                        if (yAxis) {
+                            const ctx = chart.ctx;
+                            const yValue = yAxis.getPixelForValue(30);
+                            ctx.save();
+                            ctx.strokeStyle = '#94a3b8';
+                            ctx.lineWidth = 1.5;
+                            ctx.setLineDash([5, 5]);
+                            ctx.beginPath();
+                            ctx.moveTo(chart.chartArea.left, yValue);
+                            ctx.lineTo(chart.chartArea.right, yValue);
+                            ctx.stroke();
+                            ctx.restore();
+                        }
+                    }
+                }]
+            });
+        }
+
+        // ---------- 模拟切换不同股票 (演示) ----------
+        function analyzeStock(code) {
+            // 简单模拟：基于代码微调分数，保持演示合理性
+            let data = {...mockStockData};
+            if (code.startsWith('002')) {
+                data.name = '科大讯飞'; data.code = code; data.G = 8.7; data.Z = 8.5; data.K = 7.0; data.S = 3.1;
+                data.gDetail = '人气#12 · RPS 88'; data.zDetail = 'AI主线 · 板块共振'; 
+                data.kDetail = '中小板 · 空间12%'; data.sDetail = '获利盘55% · 换手5.8%';
+                data.auctionCoef = 0.2; data.weakToStrong = false;
+            } else if (code.startsWith('688')) {
+                data.name = '科创板龙头'; data.code = code; data.G = 8.2; data.Z = 7.5; data.K = 9.2; data.S = 3.5;
+                data.gDetail = '科创弹性 · RPS 91'; data.kDetail = '20cm · 高弹性';
+                data.auctionCoef = 0.6; data.weakToStrong = true;
+            } else {
+                data = {...mockStockData, code: code};
+            }
+            updateStockPanel(data);
+        }
+
+        // ---------- 初始化 & 事件绑定 ----------
+        function init() {
+            updateMarketUI();
+            analyzeStock('300750');
+            updateSentimentUI();
+            
+            const historyMock = generateMockHistory(20);
+            renderChart(historyMock);
+            
+            analyzeBtn.addEventListener('click', () => {
+                let code = stockInput.value.trim();
+                if (!code) code = '300750';
+                analyzeStock(code);
+            });
+            
+            // 可增加回车
+            stockInput.addEventListener('keypress', (e) => {
+                if(e.key === 'Enter') analyzeBtn.click();
+            });
+        }
+
+        init();
+    })();
+</script>
+</body>
+</html>

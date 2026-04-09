@@ -1,0 +1,9 @@
+{
+  "name": "退学·量价罗盘",
+  "short_name": "量价罗盘",
+  "description": "基于退学炒股涨跌理论的量化股票评测工具",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#1e293b",
+  "orientation": "portrait",
